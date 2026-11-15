@@ -5,7 +5,7 @@
  */
 
 /**
- * All event types (25 total: 20 business + 5 connection)
+ * All event types (27 total: 22 business + 5 connection)
  */
 export type EventType =
 	// Task lifecycle events
@@ -23,6 +23,9 @@ export type EventType =
 	| 'STAGE_ARRIVED'
 	| 'TASK_DETAILS_UPDATED'
 	| 'TASK_RIDER_UNASSIGNED'
+	// Pooled delivery
+	| 'TASK_POOLING_GROUPED'
+	| 'TASK_POOLING_SOLO'
 	// Payment events
 	| 'PAYMENT_PENDING'
 	| 'PAYMENT_RELEASED'
@@ -72,7 +75,7 @@ export interface Stage {
 export interface TaskCreatedEvent {
 	taskId: string;
 	developerId: string;
-	taskType: 'PASSENGER_RIDE' | 'FOOD_DELIVERY' | 'PACKAGE_DELIVERY' | 'BULK_DELIVERY' | 'ERRAND';
+	taskType: 'PASSENGER_RIDE' | 'FOOD_DELIVERY' | 'PACKAGE_DELIVERY' | 'POOLED_DELIVERY' | 'BULK_DELIVERY' | 'ERRAND';
 	priority: 'STANDARD' | 'URGENT';
 	deliveryFee: number;
 	totalFee: number;
@@ -92,6 +95,50 @@ export interface TaskDispatchStartedEvent {
 	pickupAt: string;
 	searchExpiresAt: string;
 	startedAt: string;
+}
+
+/** A pooled delivery's wave, as its events name it. */
+export interface PooledEventWindow {
+	wave: 'MIDDAY' | (string & {});
+	date: string;
+}
+
+/**
+ * Pooled delivery: the rider started the shared route. Comes after `TASK_ASSIGNED`, with the final
+ * price (never above `maxTotal`) and the planned times.
+ */
+export interface TaskPoolingGroupedEvent {
+	taskId: string;
+	/** The task's revision after this event, as on webhooks and task reads. The client drops frames older than one it already delivered for the task. */
+	revision?: number;
+	developerId: string;
+	status: 'ASSIGNED';
+	window: PooledEventWindow;
+	/** How many other deliveries share the route (never who they are) */
+	sharedWith: number;
+	maxTotal: number;
+	finalTotal: number;
+	plannedPickupAt: string | null;
+	plannedDeliveryAt: string | null;
+	groupedAt: string;
+}
+
+/**
+ * Pooled delivery: it goes on its own at its maximum price, through ordinary dispatch in its pickup
+ * window. The usual dispatch events follow.
+ */
+export interface TaskPoolingSoloEvent {
+	taskId: string;
+	/** The task's revision after this event, as on webhooks and task reads. The client drops frames older than one it already delivered for the task. */
+	revision?: number;
+	developerId: string;
+	status: 'SCHEDULED';
+	window: PooledEventWindow;
+	reason: 'NO_ROUTE' | 'ROUTE_NOT_TAKEN' | 'PLANNING_FAILED' | (string & {});
+	maxTotal: number;
+	pickupAt: string;
+	searchExpiresAt: string;
+	soloAt: string;
 }
 
 /**
@@ -349,6 +396,11 @@ export interface RiderLocationUpdateEvent {
 	 * traffic. Missing when the rider's app hasn't reported one.
 	 */
 	eta?: RiderRouteEta;
+	/**
+	 * Pooled delivery: stops the rider makes before this delivery's next one. 0 when this delivery's
+	 * stop is next (the frame then has the ETA). Missing on every other task.
+	 */
+	stopsBefore?: number;
 	timestamp?: string;
 }
 
@@ -447,6 +499,8 @@ export interface EventPayloadMap {
 	STAGE_ARRIVED: StageArrivedEvent;
 	TASK_DETAILS_UPDATED: TaskDetailsUpdatedEvent;
 	TASK_RIDER_UNASSIGNED: TaskRiderUnassignedEvent;
+	TASK_POOLING_GROUPED: TaskPoolingGroupedEvent;
+	TASK_POOLING_SOLO: TaskPoolingSoloEvent;
 	PAYMENT_PENDING: PaymentPendingEvent;
 	PAYMENT_RELEASED: PaymentReleasedEvent;
 	PAYMENT_DISPUTED: PaymentDisputedEvent;

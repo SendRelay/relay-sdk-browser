@@ -58,6 +58,22 @@ export interface TrackedEta {
 	updatedAt: string;
 }
 
+/**
+ * A pooled delivery's route: grouped with other deliveries at its final price, or going alone at its
+ * maximum. From `TASK_POOLING_GROUPED` and `TASK_POOLING_SOLO`.
+ */
+export interface TrackedPooling {
+	state: 'GROUPED' | 'SOLO';
+	/** Most it can cost, held at booking (kobo). */
+	maxTotal: number | null;
+	/** What it costs, once grouped (kobo); null while going alone (it pays `maxTotal`). */
+	finalTotal: number | null;
+	/** How many other deliveries share the route (never who they are). */
+	sharedWith: number | null;
+	plannedPickupAt: string | null;
+	plannedDeliveryAt: string | null;
+}
+
 /** One lifecycle event, newest first in `TaskTrackerState.events`. */
 export interface TrackedEvent {
 	type: EventType;
@@ -81,6 +97,14 @@ export interface TaskTrackerState {
 	 * null otherwise. Count down to this while the status is SEARCHING.
 	 */
 	searchExpiresAt: string | null;
+	/** Pooled delivery only: its route and price, once grouped or sent alone; null otherwise. */
+	pooling: TrackedPooling | null;
+	/**
+	 * Pooled delivery only: stops the rider makes before this delivery's next one (0 when it is next).
+	 * While it is above 0 there is no ETA and the rider's position may be withheld: show
+	 * `pooling.plannedPickupAt` / `plannedDeliveryAt` instead. Null on every other task.
+	 */
+	stopsBefore: number | null;
 	/** Lifecycle events seen while tracking, newest first (location updates excluded). */
 	events: TrackedEvent[];
 	/** True once the task is COMPLETED, FAILED or CANCELLED. */
@@ -97,6 +121,8 @@ export interface TaskTrackerOptions {
 		eta?: TrackedEta | null;
 		/** `task.dispatch.searchExpiresAt` from your task read. */
 		searchExpiresAt?: string | null;
+		/** Pooled delivery: `task.window.stopsBefore` from your task read. */
+		stopsBefore?: number | null;
 	};
 	/** How many lifecycle events to keep (default 50). */
 	maxEvents?: number;
@@ -124,6 +150,9 @@ const LIFECYCLE: Partial<Record<EventType, TrackedTaskStatus>> = {
 	TASK_DETAILS_UPDATED: undefined,
 	// Opt-in (onRiderCancel FIND_ANOTHER): the rider cancelled and a new one is being found.
 	TASK_RIDER_UNASSIGNED: 'PENDING',
+	// Pooled delivery: grouped comes after TASK_ASSIGNED; solo leaves it SCHEDULED until dispatch starts.
+	TASK_POOLING_GROUPED: undefined,
+	TASK_POOLING_SOLO: undefined,
 	TASK_COMPLETED: 'COMPLETED',
 	TASK_FAILED: 'FAILED',
 	TASK_CANCELLED: 'CANCELLED',
@@ -141,6 +170,22 @@ export function toTrackedEta(eta: RiderRouteEta | undefined | null, reportedAt: 
 		meters: Math.round(eta.meters),
 		arrivesAt: new Date(base + eta.seconds * 1000).toISOString(),
 		updatedAt: new Date(base).toISOString(),
+	};
+}
+
+const numberOrNull = (value: unknown): number | null => (typeof value === 'number' ? value : null);
+const stringOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+
+/** A pooling event as tracker state. */
+function toTrackedPooling(type: 'TASK_POOLING_GROUPED' | 'TASK_POOLING_SOLO', payload: any): TrackedPooling {
+	const grouped = type === 'TASK_POOLING_GROUPED';
+	return {
+		state: grouped ? 'GROUPED' : 'SOLO',
+		maxTotal: numberOrNull(payload?.maxTotal),
+		finalTotal: grouped ? numberOrNull(payload?.finalTotal) : null,
+		sharedWith: grouped ? numberOrNull(payload?.sharedWith) : null,
+		plannedPickupAt: grouped ? stringOrNull(payload?.plannedPickupAt) : null,
+		plannedDeliveryAt: grouped ? stringOrNull(payload?.plannedDeliveryAt) : null,
 	};
 }
 
@@ -171,6 +216,8 @@ export function createTaskTracker(
 		rider: null,
 		eta: options.initial?.eta ?? null,
 		searchExpiresAt: options.initial?.searchExpiresAt ?? null,
+		pooling: null,
+		stopsBefore: options.initial?.stopsBefore ?? null,
 		events: [],
 		finished: options.initial?.status ? TERMINAL.has(options.initial.status) : false,
 		error: null,
@@ -204,6 +251,8 @@ export function createTaskTracker(
 			payload?.detectedAt ??
 			payload?.offeredAt ??
 			payload?.arrivedAt ??
+			payload?.groupedAt ??
+			payload?.soloAt ??
 			new Date().toISOString();
 		set({
 			status,
@@ -215,6 +264,9 @@ export function createTaskTracker(
 			events: [{ type, at: String(at), payload }, ...state.events].slice(0, maxEvents),
 			// The rider who cancelled is gone; their last position and ETA no longer apply.
 			...(type === 'TASK_RIDER_UNASSIGNED' ? { rider: null, eta: null } : {}),
+			...(type === 'TASK_POOLING_GROUPED' || type === 'TASK_POOLING_SOLO' ? { pooling: toTrackedPooling(type, payload) } : {}),
+			// A pooled delivery going alone is tracked like any other task from here.
+			...(type === 'TASK_POOLING_SOLO' ? { stopsBefore: null } : {}),
 		});
 	}
 
@@ -232,7 +284,9 @@ export function createTaskTracker(
 				speed: typeof location.speed === 'number' ? location.speed : null,
 				at,
 			},
-			eta: payload.eta ? toTrackedEta(payload.eta, at) : state.eta,
+			// Pooled delivery: an ETA only while this delivery's stop is next.
+			eta: payload.eta ? toTrackedEta(payload.eta, at) : typeof payload.stopsBefore === 'number' && payload.stopsBefore > 0 ? null : state.eta,
+			stopsBefore: typeof payload.stopsBefore === 'number' ? payload.stopsBefore : state.stopsBefore,
 		});
 	}
 

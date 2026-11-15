@@ -81,6 +81,7 @@ export type {
 	TaskTrackerOptions,
 	TaskTrackerState,
 	TrackedEta,
+	TrackedPooling,
 	TrackedEvent,
 	TrackedRider,
 	TrackedTaskStatus,
@@ -116,6 +117,9 @@ export type {
 	TaskFailedEvent,
 	TaskCancelledEvent,
 	StageCompletedEvent,
+	TaskPoolingGroupedEvent,
+	TaskPoolingSoloEvent,
+	PooledEventWindow,
 	// Payment events
 	PaymentPendingEvent,
 	PaymentReleasedEvent,

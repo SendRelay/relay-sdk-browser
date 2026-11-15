@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.0 — 2026-11-15
+
+- Pooled delivery: the `TASK_POOLING_GROUPED` (final price, `sharedWith`, planned times) and `TASK_POOLING_SOLO` events, and `stopsBefore` on location updates: how many stops the rider makes before this delivery's next one. A pooled delivery's ETA comes only when its own stop is next. See [pooled delivery](https://docs.sendrelay.com.ng/concepts/pooled-delivery).
+- `createTaskTracker` state gains `pooling` (`TrackedPooling`: grouped or alone, with the price) and `stopsBefore`; the ETA is cleared while another stop is first. Seed it with `initial.stopsBefore` from `task.window.stopsBefore`.
+- `TaskCreatedEvent.taskType` includes `POOLED_DELIVERY`.
+
 ## 1.11.0 — 2026-11-14
 
 - `PresenceVehicleType` no longer includes `BIKE`; motorcycles are always `MOTORCYCLE`.

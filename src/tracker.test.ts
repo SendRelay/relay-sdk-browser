@@ -69,6 +69,73 @@ describe('createTaskTracker', () => {
 		expect(states.length).toBeGreaterThan(5);
 	});
 
+	it('follows a pooled delivery: grouped price, then stops before it, then its own ETA', async () => {
+		const client = fakeClient();
+		const tracker = createTaskTracker(client as any, 't1', { initial: { status: 'SCHEDULED' } });
+		await tracker.start();
+		expect(tracker.getState()).toMatchObject({ pooling: null, stopsBefore: null });
+
+		client.emit('TASK_ASSIGNED', { taskId: 't1', status: 'ASSIGNED', currentStageIndex: 0, assignedAt: '2026-11-16T10:45:00.000Z' });
+		client.emit('TASK_POOLING_GROUPED', {
+			taskId: 't1',
+			status: 'ASSIGNED',
+			window: { wave: 'MIDDAY', date: '2026-11-16' },
+			sharedWith: 3,
+			maxTotal: 210000,
+			finalTotal: 171000,
+			plannedPickupAt: '2026-11-16T11:05:00.000Z',
+			plannedDeliveryAt: '2026-11-16T11:40:00.000Z',
+			groupedAt: '2026-11-16T10:45:00.000Z',
+		});
+		let s = tracker.getState();
+		expect(s.status).toBe('ASSIGNED');
+		expect(s.pooling).toEqual({
+			state: 'GROUPED',
+			maxTotal: 210000,
+			finalTotal: 171000,
+			sharedWith: 3,
+			plannedPickupAt: '2026-11-16T11:05:00.000Z',
+			plannedDeliveryAt: '2026-11-16T11:40:00.000Z',
+		});
+		expect(s.events[0]).toMatchObject({ type: 'TASK_POOLING_GROUPED', at: '2026-11-16T10:45:00.000Z' });
+
+		// Its pickup is next: position and ETA.
+		client.emit('RIDER_LOCATION_UPDATE', { ...location({ seconds: 300, meters: 1500 }), stopsBefore: 0 });
+		expect(tracker.getState()).toMatchObject({ stopsBefore: 0, eta: { seconds: 300 } });
+
+		// On board, another business's stop first: position, no ETA.
+		client.emit('STAGE_COMPLETED', { taskId: 't1', stageIndex: 0, nextStageIndex: 1, timestamp: '2026-11-16T11:06:00.000Z' });
+		client.emit('RIDER_LOCATION_UPDATE', { ...location(), stopsBefore: 1 });
+		s = tracker.getState();
+		expect(s.stopsBefore).toBe(1);
+		expect(s.eta).toBeNull();
+		expect(s.rider).not.toBeNull();
+
+		client.emit('RIDER_LOCATION_UPDATE', { ...location({ seconds: 120, meters: 700 }, 1), stopsBefore: 0 });
+		expect(tracker.getState()).toMatchObject({ stopsBefore: 0, eta: { stageIndex: 1, seconds: 120 } });
+	});
+
+	it('tracks a pooled delivery that goes alone like any other task', async () => {
+		const client = fakeClient();
+		const tracker = createTaskTracker(client as any, 't1', { initial: { status: 'SCHEDULED', stopsBefore: 2 } });
+		await tracker.start();
+		client.emit('TASK_POOLING_SOLO', {
+			taskId: 't1',
+			status: 'SCHEDULED',
+			window: { wave: 'MIDDAY', date: '2026-11-16' },
+			reason: 'ROUTE_NOT_TAKEN',
+			maxTotal: 210000,
+			pickupAt: '2026-11-16T10:15:00.000Z',
+			searchExpiresAt: '2026-11-16T12:00:00.000Z',
+			soloAt: '2026-11-16T10:15:00.000Z',
+		});
+		const s = tracker.getState();
+		expect(s.status).toBe('SCHEDULED');
+		expect(s.pooling).toMatchObject({ state: 'SOLO', maxTotal: 210000, finalTotal: null, sharedWith: null });
+		expect(s.stopsBefore).toBeNull();
+		expect(s.searchExpiresAt).toBe('2026-11-16T12:00:00.000Z');
+	});
+
 	it('keeps the last ETA when a location update has none', async () => {
 		const client = fakeClient();
 		const tracker = createTaskTracker(client as any, 't1');

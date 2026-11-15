@@ -788,6 +788,8 @@ export class RelayRealtimeClient {
       'STAGE_ARRIVED',
       'TASK_DETAILS_UPDATED',
       'TASK_RIDER_UNASSIGNED',
+      'TASK_POOLING_GROUPED',
+      'TASK_POOLING_SOLO',
       'PAYMENT_PENDING',
       'PAYMENT_RELEASED',
       'PAYMENT_DISPUTED',
