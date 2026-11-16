@@ -5,7 +5,7 @@
  */
 
 /**
- * All event types (27 total: 22 business + 5 connection)
+ * All event types (30 total: 25 business + 5 connection)
  */
 export type EventType =
 	// Task lifecycle events
@@ -23,6 +23,10 @@ export type EventType =
 	| 'STAGE_ARRIVED'
 	| 'TASK_DETAILS_UPDATED'
 	| 'TASK_RIDER_UNASSIGNED'
+	// Errands with work stages
+	| 'STAGE_FAILED'
+	| 'APPROVAL_REQUESTED'
+	| 'APPROVAL_RESOLVED'
 	// Pooled delivery
 	| 'TASK_POOLING_GROUPED'
 	| 'TASK_POOLING_SOLO'
@@ -170,6 +174,65 @@ export interface StageArrivedEvent {
 	stageType: 'PICKUP' | 'DROPOFF';
 	arrivedAt: string;
 }
+
+/**
+ * Errands: a work stage could not be done or was skipped, and the rider goes on to `nextStageIndex`.
+ * A task with failed stages can still end COMPLETED; read `task.errand.outcome` for how much was done.
+ */
+export interface StageFailedEvent {
+	taskId: string;
+	/** The task's revision after this event, as on webhooks and task reads. The client drops frames older than one it already delivered for the task. */
+	revision?: number;
+	developerId: string;
+	riderId: string | null;
+	stageIndex: number;
+	stage: {
+		type: string;
+		reference: string | null;
+		status: 'FAILED' | 'SKIPPED';
+		/** OUT_OF_STOCK, CLOSED, REFUSED, NOT_READY, PAYMENT_FAILED or OTHER; SKIPPED_BY_YOU, NOTHING_TO_DELIVER, DECLINED or TASK_ENDED. */
+		reason: string;
+		note: string | null;
+		endedAt: string;
+	};
+	nextStageIndex?: number;
+	totalStages: number;
+	timestamp?: string;
+}
+
+/**
+ * Errands: the rider's question, as the rider sees it. The business answers it from its server
+ * (`tasks.decideApproval`), the dashboard or a tracking link made with `canAnswer`.
+ */
+export interface RealtimeApproval {
+	id: string;
+	stageIndex: number;
+	/** SUBSTITUTE, PRICE_ABOVE_MAX, OVER_SPEND_LIMIT, MORE_TIME or QUESTION */
+	kind: string;
+	/** PENDING, APPROVED, DECLINED or EXPIRED */
+	status: string;
+	question: string;
+	proposal: Record<string, unknown>;
+	photo: string | null;
+	expiresAt: string;
+	note: string | null;
+	decidedAt: string | null;
+}
+
+/** Errands: the rider asked a question and waits until `approval.expiresAt` for the answer. */
+export interface ApprovalRequestedEvent {
+	taskId: string;
+	/** The task's revision after this event, as on webhooks and task reads. The client drops frames older than one it already delivered for the task. */
+	revision?: number;
+	developerId: string;
+	riderId: string;
+	stageIndex: number;
+	approval: RealtimeApproval;
+	timestamp?: string;
+}
+
+/** Errands: the question was approved, declined or expired. */
+export type ApprovalResolvedEvent = ApprovalRequestedEvent;
 
 /** The business edited notes, instructions or a stop's contact. Read the task for the new values. */
 export interface TaskDetailsUpdatedEvent {
@@ -499,6 +562,9 @@ export interface EventPayloadMap {
 	STAGE_ARRIVED: StageArrivedEvent;
 	TASK_DETAILS_UPDATED: TaskDetailsUpdatedEvent;
 	TASK_RIDER_UNASSIGNED: TaskRiderUnassignedEvent;
+	STAGE_FAILED: StageFailedEvent;
+	APPROVAL_REQUESTED: ApprovalRequestedEvent;
+	APPROVAL_RESOLVED: ApprovalResolvedEvent;
 	TASK_POOLING_GROUPED: TaskPoolingGroupedEvent;
 	TASK_POOLING_SOLO: TaskPoolingSoloEvent;
 	PAYMENT_PENDING: PaymentPendingEvent;

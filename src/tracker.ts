@@ -9,7 +9,7 @@
  */
 
 import type { RelayRealtimeClient } from './client';
-import type { EventType, RiderRouteEta } from './types';
+import type { EventType, RealtimeApproval, RiderRouteEta } from './types';
 
 /** Lifecycle statuses a tracked task can be in. */
 export type TrackedTaskStatus =
@@ -105,6 +105,11 @@ export interface TaskTrackerState {
 	 * `pooling.plannedPickupAt` / `plannedDeliveryAt` instead. Null on every other task.
 	 */
 	stopsBefore: number | null;
+	/**
+	 * Errands only: the rider's open question, from `APPROVAL_REQUESTED`, until it is answered or
+	 * expires (`APPROVAL_RESOLVED`); null otherwise. Show "waiting for an answer" while it is set.
+	 */
+	approval: RealtimeApproval | null;
 	/** Lifecycle events seen while tracking, newest first (location updates excluded). */
 	events: TrackedEvent[];
 	/** True once the task is COMPLETED, FAILED or CANCELLED. */
@@ -148,6 +153,10 @@ const LIFECYCLE: Partial<Record<EventType, TrackedTaskStatus>> = {
 	STAGE_COMPLETED: undefined,
 	STAGE_ARRIVED: undefined,
 	TASK_DETAILS_UPDATED: undefined,
+	// Errands: a stage that could not be done moves the rider on; a question does not change the status.
+	STAGE_FAILED: undefined,
+	APPROVAL_REQUESTED: undefined,
+	APPROVAL_RESOLVED: undefined,
 	// Opt-in (onRiderCancel FIND_ANOTHER): the rider cancelled and a new one is being found.
 	TASK_RIDER_UNASSIGNED: 'PENDING',
 	// Pooled delivery: grouped comes after TASK_ASSIGNED; solo leaves it SCHEDULED until dispatch starts.
@@ -218,6 +227,7 @@ export function createTaskTracker(
 		searchExpiresAt: options.initial?.searchExpiresAt ?? null,
 		pooling: null,
 		stopsBefore: options.initial?.stopsBefore ?? null,
+		approval: null,
 		events: [],
 		finished: options.initial?.status ? TERMINAL.has(options.initial.status) : false,
 		error: null,
@@ -267,6 +277,9 @@ export function createTaskTracker(
 			...(type === 'TASK_POOLING_GROUPED' || type === 'TASK_POOLING_SOLO' ? { pooling: toTrackedPooling(type, payload) } : {}),
 			// A pooled delivery going alone is tracked like any other task from here.
 			...(type === 'TASK_POOLING_SOLO' ? { stopsBefore: null } : {}),
+			...(type === 'APPROVAL_REQUESTED' && payload?.approval ? { approval: payload.approval as RealtimeApproval } : {}),
+			...(type === 'APPROVAL_RESOLVED' && (!state.approval || state.approval.id === payload?.approval?.id) ? { approval: null } : {}),
+			...(finished ? { approval: null } : {}),
 		});
 	}
 

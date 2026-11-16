@@ -119,6 +119,10 @@ export type {
 	StageCompletedEvent,
 	TaskPoolingGroupedEvent,
 	TaskPoolingSoloEvent,
+	StageFailedEvent,
+	ApprovalRequestedEvent,
+	ApprovalResolvedEvent,
+	RealtimeApproval,
 	PooledEventWindow,
 	// Payment events
 	PaymentPendingEvent,

@@ -136,6 +136,36 @@ describe('createTaskTracker', () => {
 		expect(s.searchExpiresAt).toBe('2026-11-16T12:00:00.000Z');
 	});
 
+	it('follows an errand: a stage that fails moves on, and a question waits for its answer', async () => {
+		const client = fakeClient();
+		const tracker = createTaskTracker(client as any, 't1');
+		await tracker.start();
+		client.emit('TASK_IN_PROGRESS', { taskId: 't1', status: 'IN_PROGRESS', currentStageIndex: 0 });
+		client.emit('STAGE_FAILED', {
+			taskId: 't1',
+			stageIndex: 0,
+			stage: { type: 'QUEUE', reference: null, status: 'FAILED', reason: 'CLOSED', note: null, endedAt: '2026-11-16T10:10:00.000Z' },
+			nextStageIndex: 1,
+			totalStages: 3,
+			timestamp: '2026-11-16T10:10:00.000Z',
+		});
+		let s = tracker.getState();
+		expect(s.status).toBe('IN_PROGRESS');
+		expect(s.currentStageIndex).toBe(1);
+		expect(s.events[0]).toMatchObject({ type: 'STAGE_FAILED', at: '2026-11-16T10:10:00.000Z' });
+
+		const approval = { id: 'apr_1', stageIndex: 1, kind: 'SUBSTITUTE', status: 'PENDING', question: 'Swap?', proposal: {}, photo: null, expiresAt: '2026-11-16T10:20:00.000Z', note: null, decidedAt: null };
+		client.emit('APPROVAL_REQUESTED', { taskId: 't1', stageIndex: 1, approval });
+		expect(tracker.getState().approval).toEqual(approval);
+		// Another question's answer leaves this one open.
+		client.emit('APPROVAL_RESOLVED', { taskId: 't1', stageIndex: 1, approval: { ...approval, id: 'apr_0', status: 'APPROVED' } });
+		expect(tracker.getState().approval?.id).toBe('apr_1');
+		client.emit('APPROVAL_RESOLVED', { taskId: 't1', stageIndex: 1, approval: { ...approval, status: 'APPROVED' } });
+		s = tracker.getState();
+		expect(s.approval).toBeNull();
+		expect(s.status).toBe('IN_PROGRESS');
+	});
+
 	it('keeps the last ETA when a location update has none', async () => {
 		const client = fakeClient();
 		const tracker = createTaskTracker(client as any, 't1');

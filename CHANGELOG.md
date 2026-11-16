@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.13.0 — 2026-11-16
+
+- Errands: the `STAGE_FAILED` event (`StageFailedEvent`: which stop did not get done and why, and where the task goes on), and `APPROVAL_REQUESTED` / `APPROVAL_RESOLVED` (`ApprovalRequestedEvent`, `ApprovalResolvedEvent` with a `RealtimeApproval`): the rider asks you something, such as swapping an item that is out of stock. Answer from your backend with a server SDK (`tasks.decideApproval`). See [errands](https://docs.sendrelay.com.ng/errands).
+- `createTaskTracker` state gains `approval`: the rider's open question, cleared once it is answered, times out or the task ends. A failed stop moves `currentStageIndex` on without changing the status.
+
 ## 1.12.0 — 2026-11-15
 
 - Pooled delivery: the `TASK_POOLING_GROUPED` (final price, `sharedWith`, planned times) and `TASK_POOLING_SOLO` events, and `stopsBefore` on location updates: how many stops the rider makes before this delivery's next one. A pooled delivery's ETA comes only when its own stop is next. See [pooled delivery](https://docs.sendrelay.com.ng/concepts/pooled-delivery).
