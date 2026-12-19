@@ -6,6 +6,8 @@
 
 Official Browser SDK for the [SendRelay](https://sendrelay.com.ng) delivery platform. This is a **client-side SDK** designed for frontend web applications.
 
+Using a coding agent? Point it at the [integration guide](https://docs.sendrelay.com.ng/agents/integrate.md).
+
 📖 **Full documentation:** [Live tracking guide](https://docs.sendrelay.com.ng/tracking) · [SDK reference](https://docs.sendrelay.com.ng/sdks/browser-sdk) · [Recipes](https://docs.sendrelay.com.ng/sdks/browser-sdk/examples)
 
 > **ℹ️ Client-Side SDK:** This SDK uses WebSocket tokens (not API keys) for secure client authentication. Tokens must be provisioned by your backend using [@relay-sdk/sdk-node](https://www.npmjs.com/package/@relay-sdk/sdk-node) (Server SDK).
